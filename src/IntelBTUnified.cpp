@@ -81,6 +81,17 @@ static bool isIntelBluetooth(IOUSBHostDevice *dev) {
 
 static IOReturn newHostDeviceRequest(void *that, IOService *provider, StandardUSB::DeviceRequest &request, void *data, IOMemoryDescriptor *descriptor, unsigned int &length, IOUSBHostCompletion *completion, unsigned int timeout);
 
+using HostDeviceRequestFn = IOReturn (*)(void *, IOService *, StandardUSB::DeviceRequest &, void *, IOMemoryDescriptor *, unsigned int &, IOUSBHostCompletion *, unsigned int);
+
+static IOReturn forwardHostDeviceRequest(void *that, IOService *provider, StandardUSB::DeviceRequest &request, void *data, IOMemoryDescriptor *descriptor, unsigned int &length, IOUSBHostCompletion *completion, unsigned int timeout) {
+    auto original = __atomic_load_n(&oldHostDeviceRequest, __ATOMIC_ACQUIRE);
+    if (!that || !original) {
+        SYSLOG(MODULE_IBTP, "deviceRequest unavailable (self=%p original=%p)", that, reinterpret_cast<void *>(original));
+        return kIOReturnNotReady;
+    }
+    return FunctionCast(newHostDeviceRequest, original)(that, provider, request, data, descriptor, length, completion, timeout);
+}
+
 // La peticion es sincrona: con timeout 0 (sin limite) un controlador colgado bloquearia el hilo
 // que esta enviando el scan. El comando extra nunca espera mas de esto.
 static constexpr unsigned int kExtraTimeoutMS = 1000;
@@ -99,8 +110,8 @@ static void sendRandomAddress(void *that, IOService *provider, unsigned int time
     if (desc) {
         ret = desc->prepare(kIODirectionOut);
         if (ret == kIOReturnSuccess) {
-            ret = FunctionCast(newHostDeviceRequest, oldHostDeviceRequest)(that, provider, req, nullptr, desc, len, nullptr,
-                                                                                   (timeout == 0 || timeout > kExtraTimeoutMS) ? kExtraTimeoutMS : timeout);
+            ret = forwardHostDeviceRequest(that, provider, req, nullptr, desc, len, nullptr,
+                                           (timeout == 0 || timeout > kExtraTimeoutMS) ? kExtraTimeoutMS : timeout);
             desc->complete(kIODirectionOut);
         }
         desc->release();
@@ -143,7 +154,7 @@ static IOReturn newHostDeviceRequest(void *that, IOService *provider, StandardUS
             DBGLOG(MODULE_IBTP, "opcode: 0x%04x len: %u wLength: %u async: %d", hdr->opcode, hdr->len, request.wLength, completion != nullptr);
         }
     }
-    return FunctionCast(newHostDeviceRequest, oldHostDeviceRequest)(that, provider, request, data, descriptor, length, completion, timeout);
+    return forwardHostDeviceRequest(that, provider, request, data, descriptor, length, completion, timeout);
 }
 
 static const char *kextIOUSBHostPath[] { "/System/Library/Extensions/IOUSBHostFamily.kext/Contents/MacOS/IOUSBHostFamily" };

@@ -81,7 +81,9 @@ free()
         OSSafeReleaseNULL(m_pBulkReadPipe);
     }
     if (m_pInterruptReadPipe) {
-        m_pInterruptReadPipe->abort();
+        // interruptPipeRead uses a stack completion context. Wait for any pending
+        // completion before _hciLock and the controller are destroyed.
+        m_pInterruptReadPipe->abort(IOUSBHostIOSource::kAbortSynchronous);
         OSSafeReleaseNULL(m_pInterruptReadPipe);
     }
     if (mReadBuffer) {
@@ -253,7 +255,9 @@ interruptPipeRead(void *buf, uint32_t buf_size, uint32_t *size, uint32_t timeout
         IOLockLock(_hciLock);
         if (IOLockSleepDeadline(_hciLock, this, deadline, THREAD_INTERRUPTIBLE) != THREAD_AWAKENED) {
             IOLockUnlock(_hciLock);
-            m_pInterruptReadPipe->abort();
+            // The completion context lives on this stack frame. A synchronous abort
+            // guarantees the callback has finished before this frame is destroyed.
+            m_pInterruptReadPipe->abort(IOUSBHostIOSource::kAbortSynchronous);
             XYLog("%s Timeout\n", __FUNCTION__);
             return kIOReturnTimeout;
         }

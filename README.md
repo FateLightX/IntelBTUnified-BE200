@@ -3,7 +3,10 @@
 **A single kext for Intel Bluetooth on Hackintosh.** It replaces `IntelBluetoothFirmware` + `IntelBTPatcher` + `BlueToolFixup`
 (a Lilu plugin plus the firmware-loading driver in the same bundle). macOS 12 (Monterey) or later only, Intel/x86_64, OpenCore.
 
-**English** · [Español](README.es.md)
+**English** · [简体中文](README.zh-CN.md) · [Español](README.es.md)
+
+> This tree is an independent BE200-focused downstream build, not a GitHub fork. Version 1.3.1 hardens USB interrupt
+> completion lifetime and the `IOUSBHostDevice::deviceRequest` hook; see [docs/NULL-CALLBACK-FIX.md](docs/NULL-CALLBACK-FIX.md).
 
 ## Status
 
