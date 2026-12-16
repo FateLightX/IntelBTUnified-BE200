@@ -3,8 +3,9 @@
 这是 `laguillo/IntelBTUnified` 的独立下游构建，不是 GitHub fork。源码、GPL-3.0-only 许可证和上游作者署名均保留。
 
 本仓库针对本机 Intel BE200（USB `8087:0038`）的早期启动空回调崩溃做了最小修复，并生成仅含 `ibt-0291-*`
-固件的裁切包。当前 EFI 已运行 v1.3.1-be200.1 的 1.3.1 定制版；本版 v1.3.1-be200.2 在保留 BE200 修复的基础上，
-合入上游 IntelBTUnified v1.3.1 的两项代码更新。新包尚未替换 EFI，也没有替本版执行 5 次冷启动实机验证。
+固件的裁切包。本版 v1.3.1-be200.2 在保留 BE200 修复的基础上，合入上游 IntelBTUnified v1.3.1 的两项代码更新。
+2026-12-17 已将 `v1.3.1-be200.2` 二进制写入当前 EFI；当前运行会话是在替换前启动的，重启后才会加载新二进制。
+本轮没有替本版重新执行 5 次完全断电冷启动和 5 次睡眠/唤醒验收。
 
 ## 本版改动
 
@@ -33,14 +34,17 @@
 | USB ID | `8087:0038` |
 | 固件 | `ibt-0291-0291.sfi` |
 | Wi-Fi | `AirportItlwm.kext`，不使用 ForbiddenItlwm |
-| 当前 EFI 已加载版本 | `IntelBTUnified 1.3.1`（v1.3.1-be200.1 二进制） |
+| EFI 中的版本 | `IntelBTUnified 1.3.1`（v1.3.1-be200.2，等待重启加载） |
+| 当前运行会话 | 启动前加载的 v1.3.1-be200.1（`kextstat` UUID `B82E66C3-FDF8-3631-BC0F-BD6CBDA1DE7C`） |
+| 重启后新二进制 UUID | `E08F3248-7B2C-31A9-93EB-310C1D15F50D` |
+| boot-args | 空；未启用 `-btlfxa2dpcheck` |
 
 ## 产物
 
-当前 EFI 使用的 v1.3.1-be200.1 旧包（保留用于回滚）：
+旧版 v1.3.1-be200.1 回滚包（GitHub prerelease）：
 
 ```text
-/Users/x/Documents/Codex/黑苹果/蓝牙/IntelBTUnified-1.3.1-BE200.zip
+https://github.com/FateLightX/IntelBTUnified-BE200/releases/tag/v1.3.1-be200.1
 ```
 
 本版 v1.3.1-be200.2 工作区裁切包：
@@ -93,6 +97,9 @@ ioreg -rc IntelBluetoothFirmware | grep fw_name
 system_profiler SPBluetoothDataType | sed -n '1,20p'
 ls -lt /Library/Logs/DiagnosticReports/Kernel-*.panic
 ```
+
+重启后 `kextstat` 中的 `IntelBTUnified` 应显示新二进制 UUID `E08F3248-7B2C-31A9-93EB-310C1D15F50D`；看到
+`B82E66C3-FDF8-3631-BC0F-BD6CBDA1DE7C` 表示仍在运行重启前加载的旧二进制。
 
 修复的验证停止条件：
 

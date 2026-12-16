@@ -70,6 +70,15 @@ if (!that || !original)
 
 即使 Lilu 路由尚未就绪、路由失败或状态异常，也不会再执行地址 0。该保护主要防止空指针，不替代对真实根因的冷启动验证。
 
+## 当前部署状态（2026-12-17）
+
+- 当前 EFI 的 `/Volumes/EFI/EFI/OC/Kexts/IntelBTUnified.kext` 已更新为 v1.3.1-be200.2，二进制 SHA-256 为
+  `db36e6643cccb3f2b11a65a3daaf034df8b9db94ecc24bde76065d4a2cc3abbc`。
+- 当前运行会话是在替换前启动的，`kextstat` 仍显示旧二进制的 UUID
+  `B82E66C3-FDF8-3631-BC0F-BD6CBDA1DE7C`；新二进制的 Mach-O UUID 为
+  `E08F3248-7B2C-31A9-93EB-310C1D15F50D`，重启后才会加载。
+- 当前 boot-args 为空，没有启用 `-btlfxa2dpcheck`。
+
 ## 验证边界
 
 已完成：
@@ -79,12 +88,12 @@ if (!that || !original)
 - `Info.plist` 版本为 `1.3.1`，包含 `IntelBluetoothFirmware_0038` personality。
 - BE200 包只包含 `ibt-0291-0291.sfi` 和 `ibt-0291-0291.ddc`。
 - ZIP 完整性检查通过。
+- v1.3.1-be200.2 已合入上游 v1.3.1 的两项 BlueToolFixup 更新，并保留本仓库的 BE200 空回调修复。
 
 尚未完成：
 
-- 尚未替换真实 EFI。
-- 尚未执行 5 次完全断电冷启动。
-- 尚未执行 5 次睡眠/唤醒。
+- 尚未在重启加载 v1.3.1-be200.2 新二进制后确认本次构建的运行时 UUID。
+- 本轮没有重新执行或归档完整的 5 次完全断电冷启动与 5 次睡眠/唤醒验收。
 
 因此本版本是“针对已识别空回调路径的修复构建”，不能提前宣称已经在实机上永久解决。
 

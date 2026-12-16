@@ -5,15 +5,26 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Español](README.es.md)
 
-> This tree is an independent BE200-focused downstream build, not a GitHub fork. Version 1.3.1 hardens USB interrupt
-> completion lifetime and the `IOUSBHostDevice::deviceRequest` hook; see [docs/NULL-CALLBACK-FIX.md](docs/NULL-CALLBACK-FIX.md).
+> This tree is an independent BE200-focused downstream build, not a GitHub fork. Version 1.3.1-be200.2 keeps the
+> USB interrupt-completion and `IOUSBHostDevice::deviceRequest` null-callback hardening from 1.3.1-be200.1 and merges
+> upstream v1.3.1's `-btlfxallowanyaddr` mask fix and opt-in `-btlfxa2dpcheck` workaround; see
+> [docs/NULL-CALLBACK-FIX.md](docs/NULL-CALLBACK-FIX.md).
+
+## Downstream BE200 changes
+
+- **v1.3.1-be200.1:** hardened interrupt-completion teardown and guarded the routed `IOUSBHostDevice::deviceRequest`
+  original pointer against null callbacks.
+- **v1.3.1-be200.2:** cherry-picked upstream v1.3.1 commits `84bc2aa` (`-btlfxallowanyaddr` replacement mask fix) and
+  `0cb14b1` (opt-in `-btlfxa2dpcheck` Fast-Connect A2DP gate) on top of the BE200 hardening.
+- BE200-only builds embed only `ibt-0291-0291.sfi` and `ibt-0291-0291.ddc`. Firmware is unchanged from
+  upstream v1.3.0/v1.3.1.
 
 ## Status
 
 | | |
 |---|---|
 | Tested | **Intel AX210** (USB `8087:0032`), macOS 26.7 (Tahoe), Core i7‑6700T, OpenCore, Lilu 1.7.3. Loads the firmware, connects and plays A2DP audio (classic Bluetooth headphones). |
-| Untested | The other chips in `devices.txt`, macOS 12 – 25, and BLE devices (the random-address patch only matters for BLE). The revalidation protection (see below) has not been seen acting yet: it only triggers after many hours of uptime. Pairing of new BLE HID devices (mice, keyboards) is not covered (see the note under ForbiddenItlwm). |
+| Untested | The other chips in `devices.txt`, macOS 12 – 25, and BLE devices (the random-address patch only matters for BLE). The revalidation protection (see below) has not been seen acting yet: it only triggers after many hours of uptime. Pairing of new BLE HID devices (mice, keyboards) is not covered (see the note under ForbiddenItlwm). `-btlfxa2dpcheck` (AirPods) is untested on Apple headphones. |
 | Known issue | After a wake from sleep, Bluetooth can stop working until it is turned off and on again (see [Bluetooth after sleep](#bluetooth-after-sleep)). Cause not established. |
 | Unconfirmed | The kernel log lines from the patches (`ibtp`, `btlfx`): the `dmesg` buffer had already lost them when it was checked. |
 
@@ -43,8 +54,8 @@ On an AX210 it shows `v12619` with 1.3.0's firmware and `v13719` with the previo
 
 ## Installation (OpenCore)
 
-1. Download the zip from [Releases](../../releases) (or build it, see below): `…-AX210.zip` contains only the AX210/AX211 firmware
-   (≈0.6 MB); `…-full.zip` contains every firmware (≈11 MB).
+1. Use the current downstream BE200 package `IntelBTUnified-1.3.1-be200.2-BE200.zip` (or build it, see below). It
+   contains only `ibt-0291-*` firmware; upstream-style `…-AX210.zip` and `…-full.zip` packages are not produced here.
 2. Copy `IntelBTUnified.kext` to `EFI/OC/Kexts/`.
 3. In `config.plist` → `Kernel → Add`: **remove `IntelBluetoothFirmware`, `IntelBTPatcher` and `BlueToolFixup`** and add this one **after Lilu**.
    Loading them together would apply the patches twice.
@@ -73,9 +84,26 @@ On an AX210 it shows `v12619` with 1.3.0's firmware and `v13719` with the previo
 | `-ibtbeta` | Allows macOS newer than the declared maximum (`-ibtcompatbeta`, `-btlfxbeta`). |
 | `-btlfxboardid` | Patches the board-id in `BlueTool`/`bluetoothd` (macOS 14+). |
 | `-btlfxallowanyaddr` | Skips the "same address as the internal module" check (macOS 12.4+). |
+| `-btlfxa2dpcheck` | From upstream 1.3.1, off by default. Patches `bluetoothd` so Apple headphones (AirPods, Beats…) that connect without sound can start A2DP ([#462](https://github.com/OpenIntelWireless/IntelBluetoothFirmware/issues/462)). Experimental; enable only if affected. |
 | `-btlfxnvramcheck` | Skips the internal-controller NVRAM check, instead of setting the NVRAM variables of step 4 (macOS 14 or earlier; ignored from macOS 15). |
 | `-ibtnoevict` | Does not evict patched pages before a pagein (see below). Only for diagnosis: brings back the `bluetoothd` crash loop. |
 | `-ibtnorevalidate` | Does not validate patched pages with their original bytes (see below). Only for diagnosis: leaves `bluetoothd` exposed to the "Code Signature Invalid" kills described below. |
+
+### AirPods: connected but no sound (opt-in)
+
+Apple headphones with W1/H1/H2 chips (AirPods, AirPods Pro, Beats…) can connect to an Intel controller but play no sound:
+the controller fails Apple's `HCI_Read_Clock` check, so `bluetoothd` aborts the A2DP bring-up in its Fast-Connect reconnect
+path ([IntelBluetoothFirmware#462](https://github.com/OpenIntelWireless/IntelBluetoothFirmware/issues/462)). With
+`-btlfxa2dpcheck`, the kext patches that check in `bluetoothd` so it takes the success path. It is ported from upstream
+BlueToolFixup ([acidanthera/BrcmPatchRAM@9fa6e54d85](https://github.com/acidanthera/BrcmPatchRAM/commit/9fa6e54d85)) and
+keeps the same name. There are patterns for macOS 14 and later, and for macOS 12/13.
+
+The option is **off by default** and has not been tested on physical Apple headphones by the upstream author. On macOS 26.7.4
+(25G429) the macOS 14+ pattern was found exactly once in `/usr/sbin/bluetoothd` at offset `0x45c58d`. Enable it only if
+AirPods/Beats connect but play no sound; then add `-btlfxa2dpcheck` to boot-args and reconnect the headphones. Check
+`sudo dmesg | grep -i a2dp` for the enabled/patch lines; when the pattern does not match the running macOS build, the
+`patched /usr/sbin/bluetoothd: fast-connect A2DP gate` line is absent. Avoid combining it with `-btlfxallowanyaddr` unless
+that flag is actually needed.
 
 ### With ForbiddenItlwm (AirDrop)
 
