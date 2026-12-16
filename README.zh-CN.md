@@ -47,7 +47,19 @@
 https://github.com/FateLightX/IntelBTUnified-BE200/releases/tag/v1.3.1-be200.1
 ```
 
-本版 v1.3.1-be200.2 工作区裁切包：
+本版 v1.3.1-be200.2 GitHub 预发布：
+
+```text
+https://github.com/FateLightX/IntelBTUnified-BE200/releases/tag/v1.3.1-be200.2
+```
+
+下载资产：
+
+```text
+https://github.com/FateLightX/IntelBTUnified-BE200/releases/download/v1.3.1-be200.2/IntelBTUnified-1.3.1-be200.2-BE200.zip
+```
+
+本版 v1.3.1-be200.2 工作区裁切包（与 GitHub 资产 SHA-256 相同）：
 
 ```text
 /Users/x/Documents/Codex/黑苹果/蓝牙/IntelBTUnified-1.3.1-be200.2-BE200.zip

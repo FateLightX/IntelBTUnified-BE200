@@ -54,8 +54,9 @@ On an AX210 it shows `v12619` with 1.3.0's firmware and `v13719` with the previo
 
 ## Installation (OpenCore)
 
-1. Use the current downstream BE200 package `IntelBTUnified-1.3.1-be200.2-BE200.zip` (or build it, see below). It
-   contains only `ibt-0291-*` firmware; upstream-style `…-AX210.zip` and `…-full.zip` packages are not produced here.
+1. Download `IntelBTUnified-1.3.1-be200.2-BE200.zip` from the
+   [v1.3.1-be200.2 release](../../releases/tag/v1.3.1-be200.2) (or build it, see below). It contains only `ibt-0291-*`
+   firmware; upstream-style `…-AX210.zip` and `…-full.zip` packages are not produced here.
 2. Copy `IntelBTUnified.kext` to `EFI/OC/Kexts/`.
 3. In `config.plist` → `Kernel → Add`: **remove `IntelBluetoothFirmware`, `IntelBTPatcher` and `BlueToolFixup`** and add this one **after Lilu**.
    Loading them together would apply the patches twice.
