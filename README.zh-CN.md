@@ -1,9 +1,10 @@
-# IntelBTUnified 1.3.1 BE200 修正版
+# IntelBTUnified 1.3.1 BE200 修正版（v1.3.1-be200.2）
 
 这是 `laguillo/IntelBTUnified` 的独立下游构建，不是 GitHub fork。源码、GPL-3.0-only 许可证和上游作者署名均保留。
 
 本仓库针对本机 Intel BE200（USB `8087:0038`）的早期启动空回调崩溃做了最小修复，并生成仅含 `ibt-0291-*`
-固件的裁切包。尚未替代 EFI 中的现有版本，也没有完成 5 次冷启动实机验证。
+固件的裁切包。当前 EFI 已运行 v1.3.1-be200.1 的 1.3.1 定制版；本版 v1.3.1-be200.2 在保留 BE200 修复的基础上，
+合入上游 IntelBTUnified v1.3.1 的两项代码更新。新包尚未替换 EFI，也没有替本版执行 5 次冷启动实机验证。
 
 ## 本版改动
 
@@ -12,9 +13,16 @@
 2. `free()` 释放 interrupt pipe 前同样等待 pending completion 结束，避免释放 `_hciLock` 后回调仍在执行。
 3. `newHostDeviceRequest()` 通过 `forwardHostDeviceRequest()` 原子读取原函数指针；指针尚未就绪或 `self` 为空时返回
    `kIOReturnNotReady`，不再跳转到地址 0。
-4. 版本号提升为 `1.3.1`，BE200 构建只打入 `ibt-0291-0291.sfi` 和 `ibt-0291-0291.ddc`。
+4. 内核版本保持 `1.3.1`（与上游 v1.3.1 对齐），下游释放标签为 `v1.3.1-be200.2`；BE200 构建只打入
+   `ibt-0291-0291.sfi` 和 `ibt-0291-0291.ddc`。
+5. 合入上游 v1.3.1 提交 `84bc2aa`：修复 `-btlfxallowanyaddr` 补丁的替换掩码，保留原 `call` 目标。
+6. 合入上游 v1.3.1 提交 `0cb14b1`：新增默认关闭的 `-btlfxa2dpcheck`。AirPods/Beats（W1/H1/H2）出现已连接但
+   A2DP 无声时，可用该启动参数启用 Fast-Connect A2DP gate 修复。
 
 详细崩溃分析见 [docs/NULL-CALLBACK-FIX.md](docs/NULL-CALLBACK-FIX.md)。
+
+`-btlfxa2dpcheck` 默认关闭，不应为“预防”而默认启用。当前 macOS 26.7.4（25G429）的 `/usr/sbin/bluetoothd`
+中目标模式实测命中 1 次（偏移 `0x45c58d`）；上游未在真实 Apple 耳机上验证该补丁，只在出现“已连接但没声音”时启用。
 
 ## 当前硬件
 
@@ -25,31 +33,36 @@
 | USB ID | `8087:0038` |
 | 固件 | `ibt-0291-0291.sfi` |
 | Wi-Fi | `AirportItlwm.kext`，不使用 ForbiddenItlwm |
-| 当前已安装版本 | `IntelBTUnified 1.3.0` |
+| 当前 EFI 已加载版本 | `IntelBTUnified 1.3.1`（v1.3.1-be200.1 二进制） |
 
 ## 产物
 
-GitHub prerelease 资产：
-
-```text
-https://github.com/FateLightX/IntelBTUnified-BE200/releases/download/v1.3.1-be200.1/IntelBTUnified-1.3.1-BE200.zip
-```
-
-本机工作区裁切包：
+当前 EFI 使用的 v1.3.1-be200.1 旧包（保留用于回滚）：
 
 ```text
 /Users/x/Documents/Codex/黑苹果/蓝牙/IntelBTUnified-1.3.1-BE200.zip
 ```
 
-已观察到的摘要：
+本版 v1.3.1-be200.2 工作区裁切包：
 
 ```text
-SHA-256  c938791840762a177b19a1ee4a5ef605c0882aa401ad6f9dd816213e70203604
-大小     723755 bytes
-架构     x86_64
-内核版本 1.3.1
-固件     ibt-0291-0291.sfi / ibt-0291-0291.ddc
+/Users/x/Documents/Codex/黑苹果/蓝牙/IntelBTUnified-1.3.1-be200.2-BE200.zip
 ```
+
+本版摘要：
+
+```text
+zip SHA-256     0d6ba1c14deddc6dfe7c82868a8f86180e0705e1eb12b01197c213283c4defa1
+zip 大小        724119 bytes
+二进制 SHA-256  db36e6643cccb3f2b11a65a3daaf034df8b9db94ecc24bde76065d4a2cc3abbc
+二进制大小      788488 bytes
+架构            x86_64
+内核版本        1.3.1
+固件            ibt-0291-0291.sfi / ibt-0291-0291.ddc
+```
+
+上游合并来源：`laguillo/IntelBTUnified` `v1.3.1`（`35e3363`），只取 `84bc2aa` 和 `0cb14b1` 两项代码改动，
+保留本地提交 `3f60de3`。固件与上游 v1.3.0/v1.3.1 相同，没有更新。
 
 ## 从源码构建
 
