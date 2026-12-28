@@ -74,6 +74,13 @@ void USBDeviceController::
 free()
 {
     XYLog("%s\n", __PRETTY_FUNCTION__);
+    if (_hciLock) {
+        IOLockLock(_hciLock);
+        if (++mInterruptSeq == 0) {
+            ++mInterruptSeq;
+        }
+        IOLockUnlock(_hciLock);
+    }
     if (m_pBulkWritePipe) {
         m_pBulkWritePipe->abort(IOUSBHostPipe::kAbortSynchronous, kIOReturnAborted, NULL);
         OSSafeReleaseNULL(m_pBulkWritePipe);

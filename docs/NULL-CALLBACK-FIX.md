@@ -58,6 +58,19 @@ m_pInterruptReadPipe->abort(IOUSBHostIOSource::kAbortSynchronous);
 同步 abort 在被中止的 I/O 完成并执行回调后才返回，因此栈上下文可以安全销毁。`free()` 也使用同步 abort，
 保证释放 `_hciLock` 前没有待完成回调。
 
+### v1.3.3 成员缓冲 + 序号方案（2026-12-28 起）
+
+从 `v1.3.3-be200.1` 起，`interruptPipeRead()` 不再把栈上的 `InterruptResp` 指针传给回调，而是采用上游 `v1.3.3`
+（`8442d1a`）的对象成员缓冲 `mInterruptResp` 与单调递增序号 `mInterruptSeq`：
+
+- completion 的 `parameter` 改为请求序号值（非指针），回调只在序号与当前 `mInterruptSeq` 一致且尚未完成时写入
+  `mInterruptResp` 并唤醒等待者；超时的旧请求回复会被直接忽略。
+- 等待改为 `while (!mInterruptResp.completed)` 循环，消除“回复先于 `IOLockSleepDeadline` 到达导致漏唤醒”的竞态。
+- 超时或 `free()` 时在 `_hciLock` 保护下递增 `mInterruptSeq` 使旧请求失效，然后释放锁并执行同步 `abort`。
+- `free()` 对 interrupt、bulk read、bulk write 三个管道统一使用 `kAbortSynchronous`，并在释放 `_hciLock` 前完成。
+
+`src/IntelBTUnified.cpp` 中的 `forwardHostDeviceRequest()` 空指针保护不受影响，继续保留。
+
 ## 第二层保护
 
 `newHostDeviceRequest()` 现在通过 `forwardHostDeviceRequest()` 读取原函数指针：
@@ -70,14 +83,14 @@ if (!that || !original)
 
 即使 Lilu 路由尚未就绪、路由失败或状态异常，也不会再执行地址 0。该保护主要防止空指针，不替代对真实根因的冷启动验证。
 
-## 当前部署状态（2026-12-17）
+## 当前部署状态（2026-12-28）
 
-- 当前 EFI 的 `/Volumes/EFI/EFI/OC/Kexts/IntelBTUnified.kext` 已更新为 v1.3.1-be200.2，二进制 SHA-256 为
-  `db36e6643cccb3f2b11a65a3daaf034df8b9db94ecc24bde76065d4a2cc3abbc`。
-- 当前运行会话是在替换前启动的，`kextstat` 仍显示旧二进制的 UUID
-  `B82E66C3-FDF8-3631-BC0F-BD6CBDA1DE7C`；新二进制的 Mach-O UUID 为
-  `E08F3248-7B2C-31A9-93EB-310C1D15F50D`，重启后才会加载。
-- 当前 boot-args 为空，没有启用 `-btlfxa2dpcheck`。
+- 当前系统为 macOS 26.7.5（25G5511b）；当前运行会话仍加载 `v1.3.1-be200.2`，`kextstat` UUID 为
+  `E08F3248-7B2C-31A9-93EB-310C1D15F50D`，蓝牙状态 `On`、固件 `v17222 c17222`，`boot-args` 为空。
+- 新构建的 `v1.3.3-be200.1` 内核二进制 SHA-256 为
+  `dbffbd0293d2211dfd6a7d0e8d2be30631b8ec5de4eab92c70b8c522fc99406e`，Mach-O UUID 为
+  `296893AB-35F5-3A64-9911-4AEA6931DBC4`，`Info.plist` 版本为 `1.3.3`。
+- `v1.3.3-be200.1` **尚未写入 EFI**，也没有执行冷启动或睡眠/唤醒测试。
 
 ## 验证边界
 
@@ -85,15 +98,15 @@ if (!that || !original)
 
 - x86_64 release 编译成功。
 - Mach-O 显示 `kext bundle x86_64`。
-- `Info.plist` 版本为 `1.3.1`，包含 `IntelBluetoothFirmware_0038` personality。
+- `Info.plist` 版本为 `1.3.3`，包含 `IntelBluetoothFirmware_0038` personality。
 - BE200 包只包含 `ibt-0291-0291.sfi` 和 `ibt-0291-0291.ddc`。
 - ZIP 完整性检查通过。
-- v1.3.1-be200.2 已合入上游 v1.3.1 的两项 BlueToolFixup 更新，并保留本仓库的 BE200 空回调修复。
+- v1.3.3-be200.1 已移植上游 v1.3.3 的 `8442d1a` 中断回调修复，并保留本地 `forwardHostDeviceRequest` 空指针保护。
 
 尚未完成：
 
-- 尚未在重启加载 v1.3.1-be200.2 新二进制后确认本次构建的运行时 UUID。
-- 本轮没有重新执行或归档完整的 5 次完全断电冷启动与 5 次睡眠/唤醒验收。
+- 尚未替换 EFI 并在重启加载 v1.3.3-be200.1 后确认运行时 UUID。
+- 尚未执行或归档 5 次完全断电冷启动与 5 次睡眠/唤醒验收。
 
 因此本版本是“针对已识别空回调路径的修复构建”，不能提前宣称已经在实机上永久解决。
 
