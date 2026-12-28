@@ -11,7 +11,7 @@ Fault CR2: 0x0000000000000000
 Error code: 0x0000000000000010
 ```
 
-`error code` 的第 4 位表示 instruction fetch，内核实际试图从地址 0 取指令。对应到栈帧：
+`error code` 的 `0x10` 位表示 instruction fetch，内核实际试图从地址 0 取指令。当时的陷阱处理链为：
 
 ```text
 0xffffff8000da496d = _panic + 0x81
@@ -28,9 +28,11 @@ panic 栈只保留陷阱处理链，真正发起空调用或异步回调的驱�
 - 成功启动的同序日志显示：Intel BE200 `8087:0038` 约在 `0.946 秒`枚举并选择配置。
 - 崩溃点在 Intel USB 蓝牙和多个 USB Hub 的初始化窗口内。
 
-## 代码问题
+## 代码问题与两阶段修复
 
-`USBDeviceController::interruptPipeRead()` 原先使用栈上的 `IOUSBHostCompletion` 和 `InterruptResp`：
+### 第一阶段：v1.3.1（同步 abort 兜底）
+
+v1.3.0 的 `USBDeviceController::interruptPipeRead()` 使用栈上的 `IOUSBHostCompletion` 和 `InterruptResp`：
 
 ```cpp
 IOUSBHostCompletion comple;
@@ -39,26 +41,11 @@ comple.parameter = &interrupResp;
 m_pInterruptReadPipe->io(mReadBuffer, length, &comple, 0);
 ```
 
-超时路径只调用：
+超时路径原先只调用 `m_pInterruptReadPipe->abort()`（默认 `kAbortAsynchronous`），函数立即返回后，被中止的 USB 请求仍可能执行 completion，访问已销毁的栈帧。
 
-```cpp
-m_pInterruptReadPipe->abort();
-```
+v1.3.1 把超时路径和 `free()` 中的 interrupt 管道改为 `abort(IOUSBHostIOSource::kAbortSynchronous)`，确保栈帧销毁前回调已结束。但这仍依赖同步等待行为，且没有解决“回复先于睡眠到达导致漏唤醒”的竞态。
 
-默认的 `kAbortAsynchronous` 会立即返回，但被中止的 USB 请求仍可能稍后执行 completion。此时
-`interrupResp` 所在栈帧已经销毁，回调可能把损坏的内存解释为 action/parameter，表现为空函数调用或
-`RIP=0`。
-
-本版改为：
-
-```cpp
-m_pInterruptReadPipe->abort(IOUSBHostIOSource::kAbortSynchronous);
-```
-
-同步 abort 在被中止的 I/O 完成并执行回调后才返回，因此栈上下文可以安全销毁。`free()` 也使用同步 abort，
-保证释放 `_hciLock` 前没有待完成回调。
-
-### v1.3.3 成员缓冲 + 序号方案（2026-12-28 起）
+### 第二阶段：v1.3.3 成员缓冲 + 序号方案（当前实现，2026-12-28 起）
 
 从 `v1.3.3-be200.1` 起，`interruptPipeRead()` 不再把栈上的 `InterruptResp` 指针传给回调，而是采用上游 `v1.3.3`
 （`8442d1a`）的对象成员缓冲 `mInterruptResp` 与单调递增序号 `mInterruptSeq`：
@@ -69,11 +56,9 @@ m_pInterruptReadPipe->abort(IOUSBHostIOSource::kAbortSynchronous);
 - 超时或 `free()` 时在 `_hciLock` 保护下递增 `mInterruptSeq` 使旧请求失效，然后释放锁并执行同步 `abort`。
 - `free()` 对 interrupt、bulk read、bulk write 三个管道统一使用 `kAbortSynchronous`，并在释放 `_hciLock` 前完成。
 
-`src/IntelBTUnified.cpp` 中的 `forwardHostDeviceRequest()` 空指针保护不受影响，继续保留。
+## 保留的钩子保护
 
-## 第二层保护
-
-`newHostDeviceRequest()` 现在通过 `forwardHostDeviceRequest()` 读取原函数指针：
+`src/IntelBTUnified.cpp` 中的 `forwardHostDeviceRequest()` 继续保留（上游官方包没有此保护），在 `_hciLock` 中断回调修复之外独立防止 `deviceRequest` 空调用：
 
 ```cpp
 auto original = __atomic_load_n(&oldHostDeviceRequest, __ATOMIC_ACQUIRE);
@@ -85,7 +70,7 @@ if (!that || !original)
 
 ## 当前部署状态（2026-12-28）
 
-- 当前系统为 macOS 26.7.5（25G5511b）；当前运行会话仍加载 `v1.3.1-be200.2`，`kextstat` UUID 为
+- 当前系统为 macOS 26.7.5（25G5511b）；文档更新时运行会话仍加载 `v1.3.1-be200.2`，`kextstat` UUID 为
   `E08F3248-7B2C-31A9-93EB-310C1D15F50D`，蓝牙状态 `On`、固件 `v17222 c17222`，`boot-args` 为空。
 - 新构建的 `v1.3.3-be200.1` 内核二进制 SHA-256 为
   `dbffbd0293d2211dfd6a7d0e8d2be30631b8ec5de4eab92c70b8c522fc99406e`，Mach-O UUID 为
